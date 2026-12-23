@@ -1,0 +1,6 @@
+# .cargo/config.toml
+[unstable]
+bindeps = true
+
+[target.'cfg(all())']
+runner = ".cargo/runner.sh"
