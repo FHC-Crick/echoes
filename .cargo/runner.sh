@@ -15,10 +15,10 @@ for arg in "$@"; do
 done
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-img="$(find "$root/target" -name "$mode.img" -print -quit)"
+img="$(find "$root/target" -name "$mode.img" -exec stat -f '%m %N' {} + | sort -rn | head -1 | cut -d' ' -f2-)"
 [ -n "$img" ] || { echo "missing $mode.img; run cargo build first" >&2; exit 1; }
 
-qemu_args=(-drive "format=raw,file=$img" -serial stdio)
+qemu_args=(-drive "format=raw,file=$img" -serial stdio --no-reboot)
 if $headless; then
   qemu_args+=(-display none)
 fi
