@@ -1,16 +1,27 @@
 #![no_std]
 #![no_main]
+#![feature(abi_x86_interrupt)]
 
 use bootloader_api::{BootInfo, entry_point};
 
 mod print;
 mod logger;
+mod traps;
 
 entry_point!(main);
 
 fn main(bootinfo: &'static mut BootInfo) -> ! {
     logger::init();
     log::info!("{:?}", bootinfo);
+    traps::init();
+
+    println!("DF test: recursive sum: ");
+    fn recursive_sum(n: usize) -> usize {
+        if n == 0 { 0 } else { n + recursive_sum(n - 1) }
+    }
+    println!("{}", recursive_sum(10000));
+
+    log::info!("It did not crash! \\(^o^)/");
     loop {}
 }
 

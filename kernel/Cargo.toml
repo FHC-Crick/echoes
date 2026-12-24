@@ -8,6 +8,7 @@ bootloader_api = "0.11.17"
 log = "0.4.35"
 spin = "0.12.3"
 uart_16550 = "0.10.0"
+x86_64 = "0.15.5"
 
 [[bin]]
 name = "kernel"
