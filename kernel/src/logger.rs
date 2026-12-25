@@ -2,12 +2,11 @@ use log::LevelFilter;
 
 use crate::println;
 
-
 struct Logger;
 
 static LOGGER: Logger = Logger;
 
-impl log::Log for Logger  {
+impl log::Log for Logger {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
         metadata.level() <= log::max_level()
     }
@@ -19,12 +18,9 @@ impl log::Log for Logger  {
         }
     }
 
-    fn flush(&self) {
-        
-    }
+    fn flush(&self) {}
 }
 
 pub fn init() {
-    let _ = log::set_logger(&LOGGER)
-                .map(|()| log::set_max_level(LevelFilter::Info));
+    let _ = log::set_logger(&LOGGER).map(|()| log::set_max_level(LevelFilter::Info));
 }

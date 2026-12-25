@@ -1,0 +1,17 @@
+use x86_64::structures::idt::InterruptStackFrame;
+
+use crate::{
+    dev::uart::{COM1, COM1_RX_BUF},
+    traps::pic::PICS,
+};
+
+pub extern "x86-interrupt" fn on_com1_interrupt(_frame: InterruptStackFrame) {
+    let mut buffer = [0u8];
+    COM1.lock().inner_mut().receive_bytes(&mut buffer);
+    let _ = COM1_RX_BUF.lock().push_back(buffer[0]);
+
+    unsafe {
+        PICS.lock()
+            .notify_end_of_interrupt(super::IrqNums::Com1 as u8);
+    }
+}
