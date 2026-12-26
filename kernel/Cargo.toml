@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 bootloader_api = "0.11.17"
+cpio_reader = "0.1.2"
 log = "0.4.35"
 spin = "0.12.3"
 uart_16550 = "0.10.0"

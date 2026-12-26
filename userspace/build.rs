@@ -8,10 +8,7 @@ fn main() {
     // Build position-independent executables using our own linker script.
     // The raw binary extracted from the ELF is self-relocating at startup.
     println!("cargo:rustc-link-arg-bins=-pie");
-    println!(
-        "cargo:rustc-link-arg-bins=-T{}",
-        linker_script.display()
-    );
+    println!("cargo:rustc-link-arg-bins=-T{}", linker_script.display());
     println!("cargo:rustc-link-arg-bins=-Bsymbolic");
     println!("cargo:rerun-if-changed=user.ld");
 }

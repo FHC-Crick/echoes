@@ -34,6 +34,9 @@ static TSS: spin::LazyLock<TaskStateSegment> = spin::LazyLock::new(|| {
 static IDT: spin::LazyLock<InterruptDescriptorTable> = spin::LazyLock::new(|| {
     let mut idt = InterruptDescriptorTable::new();
     idt.breakpoint.set_handler_fn(exceptions::on_breakpoint);
+    idt.page_fault.set_handler_fn(exceptions::on_page_fault);
+    idt.general_protection_fault
+        .set_handler_fn(exceptions::on_general_protection_fault);
     unsafe {
         idt.double_fault
             .set_handler_fn(exceptions::on_double_fault)
@@ -45,19 +48,22 @@ static IDT: spin::LazyLock<InterruptDescriptorTable> = spin::LazyLock::new(|| {
     idt
 });
 
-static GDT: spin::LazyLock<(GlobalDescriptorTable, [SegmentSelector; 3])> =
+// Order matters: syscall/sysret need code/data selectors 8 bytes apart.
+static GDT: spin::LazyLock<(GlobalDescriptorTable, [SegmentSelector; 5])> =
     spin::LazyLock::new(|| {
         let mut gdt = GlobalDescriptorTable::new();
-        let code_selector = gdt.append(Descriptor::kernel_code_segment());
-        let data_selector = gdt.append(Descriptor::kernel_data_segment());
-        let tss_selector = gdt.append(Descriptor::tss_segment(&TSS));
-        (gdt, [code_selector, data_selector, tss_selector])
+        let kcode = gdt.append(Descriptor::kernel_code_segment());
+        let kdata = gdt.append(Descriptor::kernel_data_segment());
+        let tss = gdt.append(Descriptor::tss_segment(&TSS));
+        let udata = gdt.append(Descriptor::user_data_segment());
+        let ucode = gdt.append(Descriptor::user_code_segment());
+        (gdt, [kcode, kdata, tss, udata, ucode])
     });
 
 pub fn init() {
     GDT.0.load();
     unsafe {
-        let [kcode_sel, kdata_sel, tss_sel] = GDT.1;
+        let [kcode_sel, kdata_sel, tss_sel, _, _] = GDT.1;
         CS::set_reg(kcode_sel);
         DS::set_reg(kdata_sel);
         ES::set_reg(kdata_sel);
@@ -69,4 +75,23 @@ pub fn init() {
     IDT.load();
 
     pic::init();
+}
+
+pub fn kernel_selectors() -> (SegmentSelector, SegmentSelector) {
+    (GDT.1[0], GDT.1[1])
+}
+
+/// Returns (user code, user data).
+pub fn user_selectors() -> (SegmentSelector, SegmentSelector) {
+    (GDT.1[4], GDT.1[3])
+}
+
+/// Sets the ring-0 stack used when an exception or interrupt arrives from ring 3.
+pub fn set_kernel_stack(top: VirtAddr) {
+    // Single-core and only called while no user task is running; the loaded GDT
+    // already points at this TSS.
+    let tss = &*TSS as *const TaskStateSegment as *mut TaskStateSegment;
+    unsafe {
+        (*tss).privilege_stack_table[0] = top;
+    }
 }

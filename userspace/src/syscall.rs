@@ -1,4 +1,3 @@
-
 pub fn _exit(status: u8) -> ! {
     super::syscall(60, [status as usize, 0, 0, 0, 0, 0]);
     loop {}

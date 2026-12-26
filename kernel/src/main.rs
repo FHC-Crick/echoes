@@ -2,25 +2,46 @@
 #![no_main]
 #![feature(abi_x86_interrupt)]
 
+use bootloader_api::config::{BootloaderConfig, Mapping};
 use bootloader_api::{BootInfo, entry_point};
 use x86_64::instructions::interrupts::without_interrupts;
 
 use crate::dev::uart::COM1_RX_BUF;
 
+mod boot;
 mod dev;
+mod fs;
 mod logger;
 mod print;
+mod syscall;
+mod task;
 mod traps;
 
-entry_point!(main);
+static BOOTLOADER_CONFIG: BootloaderConfig = {
+    let mut config = BootloaderConfig::new_default();
+    // Needed so the kernel can walk and update page tables for user mappings.
+    config.mappings.physical_memory = Some(Mapping::FixedAddress(0xffff_8000_0000_0000));
+    config.mappings.kernel_base = Mapping::FixedAddress(0xffff_ffff_0000_0000);
+    config.mappings.kernel_stack = Mapping::FixedAddress(0xffff_c000_0000_0000);
+    config
+};
+
+entry_point!(main, config = &BOOTLOADER_CONFIG);
 
 fn main(bootinfo: &'static mut BootInfo) -> ! {
+    boot::init(bootinfo);
     logger::init();
     dev::uart::init();
+    dev::block::ramdisk::init(bootinfo);
     log::info!("{:?}", bootinfo);
     traps::init();
+    syscall::init();
+    fs::init();
+    task::init();
 
     x86_64::instructions::interrupts::enable();
+
+    task::run_all();
 
     log::info!("It did not crash! \\(^o^)/");
     loop {
