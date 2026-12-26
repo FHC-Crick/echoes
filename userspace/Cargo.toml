@@ -29,3 +29,8 @@ bench = false
 name = "hanoi"
 test = false
 bench = false
+
+[[bin]]
+name = "delay_exit"
+test = false
+bench = false
