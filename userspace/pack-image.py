@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 SECTOR_SIZE = 512
+PARTITION_START_SECTOR = 1  # sector 0 is the MBR; FAT32 volume starts after it
 SECTORS_PER_CLUSTER = 1
 RESERVED_SECTORS = 32
 NUM_FATS = 2
@@ -200,7 +201,7 @@ class Fat32Image:
         struct.pack_into("<H", boot, 22, 0)  # FATSz16
         struct.pack_into("<H", boot, 24, SECTORS_PER_TRACK)
         struct.pack_into("<H", boot, 26, NUM_HEADS)
-        struct.pack_into("<I", boot, 28, 0)  # HiddenSectors
+        struct.pack_into("<I", boot, 28, PARTITION_START_SECTOR)  # HiddenSectors
         struct.pack_into("<I", boot, 32, TOTAL_SECTORS)
         struct.pack_into("<I", boot, 36, FAT_SECTORS)
         struct.pack_into("<H", boot, 40, 0)  # ExtFlags
@@ -241,7 +242,21 @@ class Fat32Image:
 
     def save(self, path: Path) -> None:
         self.write_metadata()
-        path.write_bytes(self.data)
+        mbr = bytearray(SECTOR_SIZE)
+        # Partition 1: FAT32 LBA (0x0C), starting right after the MBR.
+        struct.pack_into(
+            "<B3sB3sII",
+            mbr,
+            446,
+            0x00,
+            b"\0\0\0",
+            0x0C,
+            b"\0\0\0",
+            PARTITION_START_SECTOR,
+            TOTAL_SECTORS,
+        )
+        mbr[510:512] = b"\x55\xaa"
+        path.write_bytes(bytes(mbr) + self.data)
 
 
 def build_image(source_dir: Path, output: Path) -> int:

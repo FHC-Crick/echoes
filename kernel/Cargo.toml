@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 bootloader_api = "0.11.17"
+embedded-sdmmc = { version = "0.10.0", default-features = false }
 log = "0.4.35"
 spin = "0.12.3"
 uart_16550 = "0.10.0"
