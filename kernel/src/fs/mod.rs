@@ -1,14 +1,10 @@
-pub mod fat32;
-
-use core::ops::ControlFlow;
-
-use embedded_sdmmc::filesystem::ToShortFileName;
-use embedded_sdmmc::{LfnBuffer, Mode, RawDirectory, RawFile};
-
-pub use embedded_sdmmc::{DirEntry, ShortFileName};
+pub mod cpio;
 
 use crate::dev::block::ramdisk::INITRD;
-use crate::fs::fat32::Fat32;
+
+// shortcut: fixed capacities keep frames small without a heap; raise once an allocator exists
+const PATH_CAPACITY: usize = 128;
+const READ_DIR_CAPACITY: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
@@ -17,42 +13,51 @@ pub enum Error {
 }
 
 pub type Result<T> = core::result::Result<T, Error>;
-#[allow(dead_code)]
-pub struct File(RawFile);
 
-pub struct Dir(RawDirectory);
+pub struct File {
+    path: heapless::String<PATH_CAPACITY>,
+    data: &'static [u8],
+    is_dir: bool,
+}
 
-impl Dir {
-    pub fn open_dir<N: ToShortFileName>(&self, name: N) -> Result<Dir> {
-        fat32::with_fs(|fs| fs.open_dir(self.0, name).map(Dir).map_err(map_err))
+#[derive(Debug, Clone)]
+pub struct DirEntry {
+    path: heapless::String<PATH_CAPACITY>,
+    is_dir: bool,
+    size: u32,
+}
+
+impl DirEntry {
+    pub fn path(&self) -> &str {
+        &self.path
     }
 
-    pub fn for_each(&self, mut f: impl FnMut(&DirEntry, Option<&str>)) -> Result<()> {
-        let mut buf = [0u8; 256];
-        let mut lfn = LfnBuffer::new(&mut buf);
-        fat32::with_fs(|fs| {
-            fs.iterate_dir_lfn(self.0, &mut lfn, |entry, name| {
-                f(entry, name);
-                ControlFlow::Continue(())
-            })
-            .map_err(map_err)
-        })
+    #[allow(dead_code)]
+    pub fn name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or("")
+    }
+
+    pub fn is_dir(&self) -> bool {
+        self.is_dir
+    }
+
+    pub fn size(&self) -> u32 {
+        self.size
     }
 }
 
-impl Drop for File {
-    fn drop(&mut self) {
-        fat32::with_fs(|fs| {
-            let _ = fs.close_file(self.0);
-        });
-    }
+pub struct ReadDir {
+    entries: heapless::Vec<DirEntry, READ_DIR_CAPACITY>,
+    index: usize,
 }
 
-impl Drop for Dir {
-    fn drop(&mut self) {
-        fat32::with_fs(|fs| {
-            let _ = fs.close_dir(self.0);
-        });
+impl Iterator for ReadDir {
+    type Item = DirEntry;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let entry = self.entries.get(self.index).cloned()?;
+        self.index += 1;
+        Some(entry)
     }
 }
 
@@ -61,49 +66,97 @@ pub fn init() {
         log::warn!("no initrd loaded, skipping fs init.");
         return;
     };
-    fat32::init(*initrd);
+    cpio::init(initrd);
 }
 
-#[allow(dead_code)]
 pub fn open(path: &str) -> Result<File> {
-    let (dir_path, name) = path.rsplit_once('/').unwrap_or(("", path));
-    if name.is_empty() {
-        return Err(Error::NotFound);
+    let path = normalize_path(path)?;
+    if path.as_str() == "/" {
+        return Ok(File {
+            path,
+            data: &[],
+            is_dir: true,
+        });
     }
-    fat32::with_fs(|fs| {
-        let dir = open_dir_raw(fs, dir_path)?;
-        // Try the long name first; fall back to the 8.3 short name.
-        let file = fs
-            .open_long_name_file_in_dir(dir, name, Mode::ReadOnly)
-            .or_else(|_| fs.open_file_in_dir(dir, name, Mode::ReadOnly));
-        let _ = fs.close_dir(dir);
-        file.map(File).map_err(map_err)
+    let entry = cpio::entries()
+        .find(|entry| entry_name_matches(entry.name(), &path))
+        .ok_or(Error::NotFound)?;
+    let is_dir = cpio::is_dir(&entry);
+    Ok(File {
+        path,
+        data: if is_dir { &[] } else { entry.file() },
+        is_dir,
     })
 }
 
-pub fn open_dir(path: &str) -> Result<Dir> {
-    fat32::with_fs(|fs| open_dir_raw(fs, path).map(Dir))
+pub fn read(file: File, buf: &mut [u8], start: usize, size: usize) -> Result<usize> {
+    if file.is_dir || size > buf.len() {
+        return Err(Error::Io);
+    }
+    let len = file.data.len();
+    if start >= len {
+        return Ok(0);
+    }
+    let end = start.checked_add(size).ok_or(Error::Io)?.min(len);
+    let n = end - start;
+    buf[..n].copy_from_slice(&file.data[start..end]);
+    Ok(n)
 }
 
-fn open_dir_raw(fs: &Fat32, path: &str) -> Result<RawDirectory> {
-    let mut dir = fs.open_root_dir(fat32::volume()).map_err(map_err)?;
-    for part in path.split('/').filter(|p| !p.is_empty()) {
-        let next = match fs.open_dir(dir, part) {
-            Ok(next) => next,
-            Err(e) => {
-                let _ = fs.close_dir(dir);
-                return Err(map_err(e));
-            }
+pub fn read_dir(dir: &File) -> Result<ReadDir> {
+    if !dir.is_dir {
+        return Err(Error::Io);
+    }
+    let mut entries = heapless::Vec::new();
+    for entry in cpio::entries() {
+        let mut path = heapless::String::<PATH_CAPACITY>::new();
+        if archive_path(entry.name(), &mut path).is_err() {
+            continue;
+        }
+        let (parent, _) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
+        let parent = if parent.is_empty() { "/" } else { parent };
+        if parent != dir.path.as_str() {
+            continue;
+        }
+        let is_dir = cpio::is_dir(&entry);
+        let item = DirEntry {
+            path: path.clone(),
+            is_dir,
+            size: if is_dir { 0 } else { entry.file().len() as u32 },
         };
-        let _ = fs.close_dir(dir);
-        dir = next;
+        if entries.push(item).is_err() {
+            break;
+        }
     }
-    Ok(dir)
+    Ok(ReadDir { entries, index: 0 })
 }
 
-fn map_err<E: core::error::Error>(e: embedded_sdmmc::Error<E>) -> Error {
-    match e {
-        embedded_sdmmc::Error::NotFound => Error::NotFound,
-        _ => Error::Io,
+fn normalize_path(path: &str) -> Result<heapless::String<PATH_CAPACITY>> {
+    let mut out = heapless::String::new();
+    out.push('/').map_err(|_| Error::Io)?;
+    let mut first = true;
+    for part in path.split('/').filter(|p| !p.is_empty()) {
+        if !first {
+            out.push('/').map_err(|_| Error::Io)?;
+        }
+        out.push_str(part).map_err(|_| Error::Io)?;
+        first = false;
     }
+    Ok(out)
+}
+
+fn archive_path(name: &str, out: &mut heapless::String<PATH_CAPACITY>) -> core::result::Result<(), ()> {
+    let name = name.strip_prefix("./").unwrap_or(name);
+    let name = name.strip_prefix('/').unwrap_or(name);
+    out.clear();
+    out.push('/').map_err(|_| ())?;
+    out.push_str(name).map_err(|_| ())?;
+    Ok(())
+}
+
+fn entry_name_matches(name: &str, path: &str) -> bool {
+    let name = name.strip_prefix("./").unwrap_or(name);
+    let name = name.strip_prefix('/').unwrap_or(name);
+    let path = path.strip_prefix('/').unwrap_or(path);
+    name == path
 }

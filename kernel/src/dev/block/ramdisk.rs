@@ -1,5 +1,4 @@
 use bootloader_api::BootInfo;
-use embedded_sdmmc::{Block, BlockCount, BlockIdx};
 
 use crate::dev::block::BlockDevice;
 
@@ -17,6 +16,12 @@ impl RamDisk {
             size,
             block_size: 512,
         }
+    }
+
+    pub fn as_slice(&self) -> &'static [u8] {
+        // SAFETY: base/size describe the bootloader's ramdisk mapping, which is
+        // valid for the kernel's lifetime.
+        unsafe { core::slice::from_raw_parts(self.base as *const u8, self.size) }
     }
 }
 
@@ -45,44 +50,6 @@ impl BlockDevice for RamDisk {
             );
         }
         Ok(len)
-    }
-}
-
-#[derive(Debug)]
-pub enum RamDiskError {
-    OutOfRange,
-    WriteUnsupported,
-}
-
-impl core::fmt::Display for RamDiskError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::OutOfRange => f.write_str("block index out of range"),
-            Self::WriteUnsupported => f.write_str("ramdisk is read-only"),
-        }
-    }
-}
-
-impl core::error::Error for RamDiskError {}
-
-impl embedded_sdmmc::BlockDevice for RamDisk {
-    type Error = RamDiskError;
-
-    fn read(&self, blocks: &mut [Block], start_block_idx: BlockIdx) -> Result<(), Self::Error> {
-        let start = start_block_idx.0 as usize;
-        for (offset, block) in blocks.iter_mut().enumerate() {
-            self.read_block(&mut block.contents, start + offset, 1)
-                .map_err(|_| RamDiskError::OutOfRange)?;
-        }
-        Ok(())
-    }
-
-    fn write(&self, _blocks: &[Block], _start_block_idx: BlockIdx) -> Result<(), Self::Error> {
-        Err(RamDiskError::WriteUnsupported)
-    }
-
-    fn num_blocks(&self) -> Result<BlockCount, Self::Error> {
-        Ok(BlockCount((self.size / self.block_size) as u32))
     }
 }
 
