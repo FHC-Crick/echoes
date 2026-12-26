@@ -12,6 +12,7 @@ mod boot;
 mod dev;
 mod fs;
 mod logger;
+mod mem;
 mod print;
 mod syscall;
 mod task;
@@ -23,6 +24,9 @@ static BOOTLOADER_CONFIG: BootloaderConfig = {
     config.mappings.physical_memory = Some(Mapping::FixedAddress(0xffff_8000_0000_0000));
     config.mappings.kernel_base = Mapping::FixedAddress(0xffff_ffff_0000_0000);
     config.mappings.kernel_stack = Mapping::FixedAddress(0xffff_c000_0000_0000);
+    // Keep bootloader-provided dynamic mappings (boot info, framebuffer, ramdisk) in the
+    // higher half as well; the lower half is reserved for user space.
+    config.mappings.dynamic_range_start = Some(0xffff_8000_0000_0000);
     config
 };
 

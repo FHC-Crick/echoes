@@ -3,9 +3,8 @@ use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use x86_64::VirtAddr;
 
 use crate::fs;
-use crate::task::{
-    MAX_TASKS, Task, TaskStatus, USER_CODE_BASE, USER_CODE_SIZE, kernel_stack_top, user_stack_top,
-};
+use crate::mem::paging::{USER_CODE_BASE, USER_CODE_SIZE};
+use crate::task::{MAX_TASKS, Task, TaskStatus, kernel_stack_top, user_stack_top};
 
 pub(super) static ALL_TASKS: spin::Mutex<heapless::Vec<Task, MAX_TASKS>> =
     spin::Mutex::new(heapless::Vec::new());
