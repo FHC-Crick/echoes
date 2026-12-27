@@ -37,6 +37,11 @@ pub fn uptime() -> Duration {
     ticks_to_duration(ticks().saturating_sub(TSC_ORIGIN.load(Ordering::Relaxed)))
 }
 
+pub fn uptime_ns() -> u64 {
+    let d = uptime();
+    d.as_secs().saturating_mul(1_000_000_000) + u64::from(d.subsec_nanos())
+}
+
 pub fn init() {
     let origin = ticks();
     let (hz, sample) = calibrate_tsc();

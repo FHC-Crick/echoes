@@ -51,7 +51,10 @@ static IDT: spin::LazyLock<InterruptDescriptorTable> = spin::LazyLock::new(|| {
             .set_stack_index(DOUBLE_FAULT_STACK_IDX as u16)
     };
 
-    idt[IrqNums::Timer as u8].set_handler_fn(interrupts::on_pit_interrupt);
+    unsafe {
+        idt[IrqNums::Timer as u8]
+            .set_handler_addr(VirtAddr::new(interrupts::pit_entry as *const () as u64));
+    }
     idt[IrqNums::Com1 as u8].set_handler_fn(interrupts::on_com1_interrupt);
 
     idt
