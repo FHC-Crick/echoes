@@ -56,7 +56,7 @@ if [ "$mode" = "uefi" ]; then
       "$ovmf_dir/edk2-i386-vars.fd" \
       "$ovmf_dir/OVMF_VARS_4M.fd" \
       "$ovmf_dir/OVMF_VARS.fd"; do
-      if [ -f "$candidate" ]; then
+      if [ "$candidate" != "$OVMF_CODE" ] && [ -f "$candidate" ]; then
         OVMF_VARS="$candidate"
         break
       fi
