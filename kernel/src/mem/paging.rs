@@ -10,10 +10,13 @@ use x86_64::{PhysAddr, VirtAddr};
 use crate::task::user_stack_ptr;
 
 pub const USER_STACK_SIZE: usize = 16 * 1024;
-/// Virtual load address of every user program. All tasks share this window;
-/// `task::sched` copies the next binary over it on each switch.
+/// Virtual load address of task 0. Task `i` occupies `[BASE + i*SIZE, BASE + (i+1)*SIZE)`.
 pub const USER_CODE_BASE: u64 = 0x40_0000;
 pub const USER_CODE_SIZE: usize = 0x1_0000;
+
+pub fn user_code_base(slot: usize) -> u64 {
+    USER_CODE_BASE + (slot * USER_CODE_SIZE) as u64
+}
 /// Base of the per-task user stack window. Slot `i` occupies
 /// `[BASE + i*SIZE, BASE + (i+1)*SIZE)` and aliases the kernel BSS stack.
 pub const USER_STACK_BASE: u64 = 0x100_0000;
@@ -51,8 +54,8 @@ unsafe impl FrameAllocator<Size4KiB> for BumpFrameAllocator {
     }
 }
 
-/// Wipe leftover low-half bootloader maps, then install the shared user code
-/// window and alias each kernel BSS stack into user virtual addresses.
+/// Wipe leftover low-half bootloader maps, then install per-task user code
+/// windows and alias each kernel BSS stack into user virtual addresses.
 pub fn map_user_memory(task_count: usize) {
     let phys_offset = VirtAddr::new(
         crate::boot::boot_info()
@@ -77,15 +80,18 @@ pub fn map_user_memory(task_count: usize) {
 
     let code_flags =
         PageTableFlags::PRESENT | PageTableFlags::WRITABLE | PageTableFlags::USER_ACCESSIBLE;
-    for i in 0..(USER_CODE_SIZE / 4096) {
-        let page =
-            Page::<Size4KiB>::containing_address(VirtAddr::new(USER_CODE_BASE + (i * 4096) as u64));
-        let frame = allocator
-            .allocate_frame()
-            .expect("out of frames for user code");
-        unsafe { mapper.map_to(page, frame, code_flags, &mut allocator) }
-            .expect("failed to map user code")
-            .flush();
+    for slot in 0..task_count {
+        let base = user_code_base(slot);
+        for i in 0..(USER_CODE_SIZE / 4096) {
+            let page =
+                Page::<Size4KiB>::containing_address(VirtAddr::new(base + (i * 4096) as u64));
+            let frame = allocator
+                .allocate_frame()
+                .expect("out of frames for user code");
+            unsafe { mapper.map_to(page, frame, code_flags, &mut allocator) }
+                .expect("failed to map user code")
+                .flush();
+        }
     }
 
     let stack_flags = code_flags | PageTableFlags::NO_EXECUTE;

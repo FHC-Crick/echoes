@@ -11,7 +11,7 @@ pub fn init() {
     unsafe {
         pics.initialize();
 
-        // 0xef = mask IRQ0–3,5–7; leave IRQ4 (COM1) unmasked. Slave fully masked.
-        pics.write_masks(0xef, 0xff);
+        // 0xee = unmask IRQ0 (PIT) and IRQ4 (COM1). Slave fully masked.
+        pics.write_masks(0xee, 0xff);
     }
 }

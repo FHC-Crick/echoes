@@ -1,7 +1,8 @@
-//! Cooperative user tasks loaded from `/bin` on the initrd.
+//! Preemptive user tasks loaded from `/bin` on the initrd.
 //!
 //! Each task owns a pair of stacks: a kernel stack (for syscalls/traps) in BSS,
 //! and a user stack that is the same physical pages mapped at `USER_STACK_BASE`.
+//! The PIT IRQ switches among Ready tasks.
 
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -16,10 +17,62 @@ pub const KERNEL_STACK_SIZE: usize = 32 * 1024;
 static PID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug)]
+#[allow(dead_code)]
 pub enum TaskStatus {
     Ready,
     Running,
+    /// Blocked until `machine_timer::uptime_ns()` reaches this value.
+    Sleeping(u64),
     Exited(u8),
+}
+
+/// Saved user state. Layout matches `pit_entry` / `restore_context` pushes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Context {
+    pub r15: u64,
+    pub r14: u64,
+    pub r13: u64,
+    pub r12: u64,
+    pub rbp: u64,
+    pub rbx: u64,
+    pub rax: u64,
+    pub rdi: u64,
+    pub rsi: u64,
+    pub rdx: u64,
+    pub r10: u64,
+    pub r8: u64,
+    pub r9: u64,
+    pub rip: u64,
+    pub cs: u64,
+    pub rflags: u64,
+    pub rsp: u64,
+    pub ss: u64,
+}
+
+impl Context {
+    pub(crate) const fn zeroed() -> Self {
+        Self {
+            r15: 0,
+            r14: 0,
+            r13: 0,
+            r12: 0,
+            rbp: 0,
+            rbx: 0,
+            rax: 0,
+            rdi: 0,
+            rsi: 0,
+            rdx: 0,
+            r10: 0,
+            r8: 0,
+            r9: 0,
+            rip: 0,
+            cs: 0,
+            rflags: 0,
+            rsp: 0,
+            ss: 0,
+        }
+    }
 }
 
 #[repr(C)]
@@ -31,6 +84,8 @@ pub struct Task {
     pub(super) size: usize,
     /// Index into `USER_STACKS` / `KERNEL_STACKS` and the user-VA stack window.
     pub(super) slot: usize,
+    pub(super) started: bool,
+    pub(super) context: Context,
 }
 
 impl Task {
@@ -41,6 +96,8 @@ impl Task {
             path,
             size,
             slot,
+            started: false,
+            context: Context::zeroed(),
         }
     }
 }
@@ -86,6 +143,7 @@ pub fn init() {
     }
     log::info!("found {} user programs", slot);
     map_user_memory(slot);
+    sched::load_all();
 }
 
 pub fn run_all() {
@@ -96,4 +154,9 @@ pub fn run_all() {
 /// next runnable one (or resumes the kernel when none are left).
 pub fn exit(status: u8) -> ! {
     sched::exit(status)
+}
+
+/// Block the current task until `ns` nanoseconds of uptime have passed.
+pub fn sleep(ctx: Context, ns: u64) -> ! {
+    sched::sleep(ctx, ns)
 }

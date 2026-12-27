@@ -1,10 +1,12 @@
 //! `syscall` instruction entry. We switch to the per-task kernel stack, build an
 //! `iretq` frame, dispatch, then return with `iretq` (not `sysret`).
 //!
-//! Linux numbers: `write` = 1, `exit` = 60. Unknown nr returns `-ENOSYS` (-39).
+//! Linux numbers: `write` = 1, `nanosleep` = 35, `exit` = 60, `gettimeofday` = 96.
+//! Unknown nr returns `-ENOSYS` (-39).
 
 mod io;
 mod sched;
+mod time;
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -109,18 +111,24 @@ extern "C" fn syscall_dispatch(frame: &mut SyscallFrame) {
         frame.r8 as usize,
         frame.r9 as usize,
     ];
-    let ret = syscall(nr, args);
+    let ret = syscall(nr, args, frame);
     frame.rax = ret as u64;
 }
 
 const SYS_WRITE: usize = 1;
+const SYS_NANOSLEEP: usize = 35;
 const SYS_EXIT: usize = 60;
+const SYS_GETTIMEOFDAY: usize = 96;
 
 /// Syscall dispatcher.
-fn syscall(nr: usize, args: [usize; 6]) -> isize {
+fn syscall(nr: usize, args: [usize; 6], frame: &SyscallFrame) -> isize {
     match nr {
         SYS_WRITE => io::sys_write(args[0], args[1] as *const u8, args[2]),
+        SYS_NANOSLEEP => {
+            time::sys_nanosleep(frame, args[0] as *const time::TimeSpec, args[1] as *mut time::TimeSpec)
+        }
         SYS_EXIT => sched::sys_exit(args[0] as u8),
+        SYS_GETTIMEOFDAY => time::sys_gettimeofday(args[0] as *mut time::TimeVal, args[1] as *mut ()),
         _ => -39,
     }
 }

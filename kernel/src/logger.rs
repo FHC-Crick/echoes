@@ -12,9 +12,17 @@ impl log::Log for Logger {
     }
 
     fn log(&self, record: &log::Record) {
+        let t = crate::dev::timer::uptime();
+        let secs = t.as_secs();
+        let us = t.subsec_micros();
         match record.module_path() {
-            Some(mp) => println!("[{}] {}: {}", record.level(), mp, record.args()),
-            None => println!("[{}] {}", record.level(), record.args()),
+            Some(mp) => println!(
+                "[{secs:5}.{us:06}] [{}] {}: {}",
+                record.level(),
+                mp,
+                record.args()
+            ),
+            None => println!("[{secs:5}.{us:06}] [{}] {}", record.level(), record.args()),
         }
     }
 
