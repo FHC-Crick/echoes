@@ -46,6 +46,7 @@ fn main(bootinfo: &'static mut BootInfo) -> ! {
     boot::init(bootinfo);
     logger::init();
     dev::uart::init();
+    dev::timer::init();
     dev::block::ramdisk::init();
     log::info!("{:?}", bootinfo);
     traps::init();

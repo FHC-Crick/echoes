@@ -20,6 +20,8 @@ mod pic;
 #[derive(Debug)]
 #[repr(u8)]
 pub enum IrqNums {
+    /// PIC1 offset 32 + IRQ0 (PIT).
+    Timer = 32,
     /// PIC1 offset 32 + IRQ4 (COM1).
     Com1 = 36,
 }
@@ -49,6 +51,7 @@ static IDT: spin::LazyLock<InterruptDescriptorTable> = spin::LazyLock::new(|| {
             .set_stack_index(DOUBLE_FAULT_STACK_IDX as u16)
     };
 
+    idt[IrqNums::Timer as u8].set_handler_fn(interrupts::on_pit_interrupt);
     idt[IrqNums::Com1 as u8].set_handler_fn(interrupts::on_com1_interrupt);
 
     idt
