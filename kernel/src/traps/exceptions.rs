@@ -10,6 +10,7 @@ pub extern "x86-interrupt" fn on_page_fault(
     error_code: PageFaultErrorCode,
 ) {
     if frame.code_segment.rpl() == PrivilegeLevel::Ring3 {
+        // 139 = 128 + SIGSEGV, same convention as Linux.
         crate::task::exit(139);
     }
     log::error!("on_page_fault(): {:?} {:?}", error_code, frame);

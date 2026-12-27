@@ -1,3 +1,8 @@
+//! GDT, IDT, TSS, and the 8259 PIC.
+//!
+//! GDT order is load-bearing: `syscall` STAR wants kernel CS and CS+8 as SS.
+//! User CS/SS are stored separately because we return with `iretq`, not `sysret`.
+
 use x86_64::{
     VirtAddr,
     instructions::tables::load_tss,
@@ -15,6 +20,7 @@ mod pic;
 #[derive(Debug)]
 #[repr(u8)]
 pub enum IrqNums {
+    /// PIC1 offset 32 + IRQ4 (COM1).
     Com1 = 36,
 }
 

@@ -11,6 +11,7 @@ pub extern "x86-interrupt" fn on_com1_interrupt(_frame: InterruptStackFrame) {
     let _ = COM1_RX_BUF.lock().push_back(buffer[0]);
 
     unsafe {
+        // PIC will not deliver the next IRQ until it sees EOI.
         PICS.lock()
             .notify_end_of_interrupt(super::IrqNums::Com1 as u8);
     }

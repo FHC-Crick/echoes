@@ -9,7 +9,7 @@ pub fn init(dev: &RamDisk) {
 }
 
 fn image() -> &'static [u8] {
-    *IMAGE.get().expect("cpio not initialized")
+    IMAGE.get().expect("cpio not initialized")
 }
 
 pub fn entries() -> impl Iterator<Item = Entry<'static>> {

@@ -10,10 +10,16 @@ use x86_64::{PhysAddr, VirtAddr};
 use crate::task::user_stack_ptr;
 
 pub const USER_STACK_SIZE: usize = 16 * 1024;
+/// Virtual load address of every user program. All tasks share this window;
+/// `task::sched` copies the next binary over it on each switch.
 pub const USER_CODE_BASE: u64 = 0x40_0000;
 pub const USER_CODE_SIZE: usize = 0x1_0000;
+/// Base of the per-task user stack window. Slot `i` occupies
+/// `[BASE + i*SIZE, BASE + (i+1)*SIZE)` and aliases the kernel BSS stack.
 pub const USER_STACK_BASE: u64 = 0x100_0000;
 
+/// Hands out 4KiB frames in order from the first usable boot-info region that
+/// is at least 2MiB. No free: pages live until reboot.
 struct BumpFrameAllocator {
     next: u64,
     end: u64,
@@ -45,6 +51,8 @@ unsafe impl FrameAllocator<Size4KiB> for BumpFrameAllocator {
     }
 }
 
+/// Wipe leftover low-half bootloader maps, then install the shared user code
+/// window and alias each kernel BSS stack into user virtual addresses.
 pub fn map_user_memory(task_count: usize) {
     let phys_offset = VirtAddr::new(
         crate::boot::boot_info()

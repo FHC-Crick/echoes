@@ -1,3 +1,5 @@
+//! Initrd-backed file API. Paths are absolute; the image is a cpio archive.
+
 pub mod cpio;
 
 use crate::dev::block::ramdisk::INITRD;
@@ -145,7 +147,10 @@ fn normalize_path(path: &str) -> Result<heapless::String<PATH_CAPACITY>> {
     Ok(out)
 }
 
-fn archive_path(name: &str, out: &mut heapless::String<PATH_CAPACITY>) -> core::result::Result<(), ()> {
+fn archive_path(
+    name: &str,
+    out: &mut heapless::String<PATH_CAPACITY>,
+) -> core::result::Result<(), ()> {
     let name = name.strip_prefix("./").unwrap_or(name);
     let name = name.strip_prefix('/').unwrap_or(name);
     out.clear();

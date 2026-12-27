@@ -1,3 +1,6 @@
+//! First-Ready scheduler. One user binary is mapped at a time; switching
+//! reloads the next file into the shared code window and `iretq`s into it.
+
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use x86_64::VirtAddr;
@@ -11,9 +14,12 @@ pub(super) static ALL_TASKS: spin::Mutex<heapless::Vec<Task, MAX_TASKS>> =
 
 static CURRENT_TASK: AtomicUsize = AtomicUsize::new(usize::MAX);
 
+/// RSP of `run_all` after `enter_user_save` pushed callee-saved regs.
+/// `resume_kernel` restores that frame when the last task exits.
 #[unsafe(no_mangle)]
 static KERNEL_RETURN_RSP: AtomicU64 = AtomicU64::new(0);
 
+/// IF set, reserved bit 1 set. User mode starts with interrupts enabled.
 const USER_RFLAGS: u64 = 0x202;
 
 pub(super) struct NextTask {
@@ -26,6 +32,7 @@ pub(super) struct NextTask {
 }
 
 unsafe extern "C" {
+    /// First entry from `run_all`: save kernel regs, then drop into ring 3.
     fn enter_user_save(
         kernel_stack_top: u64,
         user_rip: u64,
@@ -34,6 +41,7 @@ unsafe extern "C" {
         user_cs: u64,
         user_ss: u64,
     );
+    /// Later tasks: kernel frame already saved, just `iretq` into the next one.
     fn enter_user(
         kernel_stack_top: u64,
         user_rip: u64,
@@ -45,6 +53,8 @@ unsafe extern "C" {
     fn resume_kernel() -> !;
 }
 
+// SysV args: rdi=kstack, rsi=RIP, rdx=RSP, rcx=RFLAGS, r8=CS, r9=SS.
+// `iretq` pops RIP, CS, RFLAGS, RSP, SS — pushed in reverse below.
 core::arch::global_asm!(
     r#"
     .text
@@ -136,6 +146,7 @@ resume_kernel:
     ret_rsp = sym KERNEL_RETURN_RSP,
 );
 
+/// Enter the first Ready task, saving `run_all`'s context for `resume_kernel`.
 pub(super) fn run_all() {
     if let Some(next) = schedule_next() {
         unsafe {
@@ -151,7 +162,8 @@ pub(super) fn run_all() {
     }
 }
 
-/// Exit current task and run next.
+/// Mark the running task exited, then `enter_user` into the next one.
+/// No nested save: `KERNEL_RETURN_RSP` still points at `run_all`'s frame.
 pub(super) fn exit(status: u8) -> ! {
     let current = CURRENT_TASK.load(Ordering::Relaxed);
     {
@@ -179,6 +191,8 @@ pub(super) fn exit(status: u8) -> ! {
     }
 }
 
+/// First Ready task, load its binary into the shared code window, point TSS
+/// and syscall stacks at its kernel stack.
 fn schedule_next() -> Option<NextTask> {
     let (index, path, size, slot) = {
         let mut tasks = ALL_TASKS.lock();
@@ -206,6 +220,8 @@ fn schedule_next() -> Option<NextTask> {
     })
 }
 
+/// Copy the program into the shared user-code window. Only one binary is
+/// mapped at `USER_CODE_BASE` at a time.
 fn load_program(path: &str, size: usize) {
     let code =
         unsafe { core::slice::from_raw_parts_mut(USER_CODE_BASE as *mut u8, USER_CODE_SIZE) };

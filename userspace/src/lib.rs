@@ -23,7 +23,7 @@ _start:
             # Compute the runtime load address (link-time __image_start is 0).
             lea rbx, [rip + __image_start]
 
-            # Apply every R_X86_64_RELATIVE entry in .rela.dyn.
+            # Apply every R_X86_64_RELATIVE in .rela.dyn (24 bytes: offset, info, addend).
             lea r12, [rip + __rela_start]
             lea r13, [rip + __rela_end]
 1:

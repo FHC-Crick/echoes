@@ -1,5 +1,3 @@
-use bootloader_api::BootInfo;
-
 use crate::dev::block::BlockDevice;
 
 #[derive(Clone, Copy)]
@@ -55,7 +53,8 @@ impl BlockDevice for RamDisk {
 
 pub static INITRD: spin::Once<RamDisk> = spin::Once::new();
 
-pub fn init(bootinfo: &'static BootInfo) {
+pub fn init() {
+    let bootinfo = crate::boot::boot_info();
     let initrd_size = bootinfo.ramdisk_len;
     let Some(initrd_base) = bootinfo.ramdisk_addr.into_option() else {
         log::warn!("no initrd loaded, skipping initrd init.");

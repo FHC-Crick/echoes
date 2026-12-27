@@ -1,3 +1,8 @@
+//! `syscall` instruction entry. We switch to the per-task kernel stack, build an
+//! `iretq` frame, dispatch, then return with `iretq` (not `sysret`).
+//!
+//! Linux numbers: `write` = 1, `exit` = 60. Unknown nr returns `-ENOSYS` (-39).
+
 mod io;
 mod sched;
 
@@ -16,6 +21,7 @@ static USER_RSP_TMP: AtomicU64 = AtomicU64::new(0);
 #[unsafe(no_mangle)]
 static SYSCALL_KERNEL_STACK_TOP: AtomicU64 = AtomicU64::new(0);
 
+/// Layout matches `syscall_entry` pushes, lowest address first.
 #[repr(C)]
 pub struct SyscallFrame {
     pub r15: u64,
@@ -42,6 +48,8 @@ unsafe extern "C" {
     fn syscall_entry();
 }
 
+// `syscall` leaves user RIP in RCX and RFLAGS in R11. We stash user RSP, switch
+// stacks, then push SS/RSP/RFLAGS/CS/RIP so `iretq` can resume the caller.
 core::arch::global_asm!(
     r#"
     .text
@@ -131,6 +139,7 @@ pub fn init() {
         Efer::update(|flags| flags.insert(EferFlags::SYSTEM_CALL_EXTENSIONS));
         Star::write(ucode, udata, kcode, kdata).expect("invalid syscall segment selectors");
         LStar::write(VirtAddr::new(syscall_entry as *const () as u64));
+        // Clear IF on entry; `iretq` restores the user's RFLAGS (and IF).
         SFMask::write(RFlags::INTERRUPT_FLAG);
     }
 }

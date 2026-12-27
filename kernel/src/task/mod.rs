@@ -1,3 +1,8 @@
+//! Cooperative user tasks loaded from `/bin` on the initrd.
+//!
+//! Each task owns a pair of stacks: a kernel stack (for syscalls/traps) in BSS,
+//! and a user stack that is the same physical pages mapped at `USER_STACK_BASE`.
+
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -24,6 +29,7 @@ pub struct Task {
     pub(super) status: TaskStatus,
     pub(super) path: heapless::String<128>,
     pub(super) size: usize,
+    /// Index into `USER_STACKS` / `KERNEL_STACKS` and the user-VA stack window.
     pub(super) slot: usize,
 }
 

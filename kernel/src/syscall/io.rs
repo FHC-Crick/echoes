@@ -4,7 +4,7 @@ use crate::dev::uart::COM1;
 
 pub(super) fn sys_write(fd: usize, buf: *const u8, size: usize) -> isize {
     if fd != 1 {
-        return -39;
+        return -39; // -ENOSYS: only stdout is wired to COM1.
     }
     if size == 0 {
         return 0;
