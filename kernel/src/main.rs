@@ -10,14 +10,21 @@ use crate::dev::uart::COM1_RX_BUF;
 mod dev;
 mod logger;
 mod print;
+mod sync;
 mod traps;
+
+pub(crate) static BOOTINFO: spin::Once<&'static BootInfo> = spin::Once::new();
 
 entry_point!(main);
 
 fn main(bootinfo: &'static mut BootInfo) -> ! {
     logger::init();
+    if let Some(fb) = bootinfo.framebuffer.take() {
+        dev::framebuffer::init(fb);
+    }
+    BOOTINFO.call_once(|| bootinfo);
     dev::uart::init();
-    log::info!("{:?}", bootinfo);
+    log::info!("{:#?}", BOOTINFO.get().unwrap());
     traps::init();
 
     x86_64::instructions::interrupts::enable();

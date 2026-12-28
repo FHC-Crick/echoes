@@ -4,7 +4,9 @@ pub struct Printer;
 
 impl core::fmt::Write for Printer {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        COM1.lock().write_str(s)
+        let _ = COM1.lock().write_str(s);
+        crate::dev::framebuffer::fbcon::put_str(s);
+        Ok(())
     }
 }
 
