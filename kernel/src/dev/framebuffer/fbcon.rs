@@ -1,11 +1,12 @@
+use core::sync::atomic::{AtomicUsize, Ordering};
+
 use super::unifont::{GLYPH_H, GLYPH_W};
 use super::{lock_framebuffer_and_then, put_char_at};
-use crate::sync::Global;
 
 static TTY_LINE: spin::Once<usize> = spin::Once::new();
 static TTY_COLUMN: spin::Once<usize> = spin::Once::new();
 
-static TTY_CURSOR: Global<(usize, usize)> = Global::new((0, 0));
+static TTY_CURSOR: (AtomicUsize, AtomicUsize) = (AtomicUsize::new(0), AtomicUsize::new(0));
 
 fn tty_scroll() {
     lock_framebuffer_and_then(|fb| {
@@ -20,8 +21,8 @@ fn tty_scroll() {
 }
 
 fn tty_cursor_step() {
-    let mut cursor = TTY_CURSOR.borrow_mut();
-    let (mut x, mut y) = (cursor.0, cursor.1);
+    let mut x = TTY_CURSOR.0.load(Ordering::Relaxed);
+    let mut y = TTY_CURSOR.1.load(Ordering::Relaxed);
     let (&line, &col) = (TTY_LINE.get().unwrap(), TTY_COLUMN.get().unwrap());
     x += 1;
     if x >= line {
@@ -32,8 +33,8 @@ fn tty_cursor_step() {
         y = col - 1;
         tty_scroll();
     }
-    cursor.0 = x;
-    cursor.1 = y;
+    TTY_CURSOR.0.store(x, Ordering::Relaxed);
+    TTY_CURSOR.1.store(y, Ordering::Relaxed);
 }
 
 fn put_char_at_cell(cell_x: usize, cell_y: usize, ch: char) {
@@ -46,13 +47,14 @@ fn put_char_at_cell(cell_x: usize, cell_y: usize, ch: char) {
 
 fn tty_newline() {
     let col = *TTY_COLUMN.get().unwrap();
-    let mut cursor = TTY_CURSOR.borrow_mut();
-    cursor.0 = 0;
-    cursor.1 += 1;
-    if cursor.1 >= col {
-        cursor.1 = col - 1;
+    let mut y = TTY_CURSOR.1.load(Ordering::Relaxed);
+    TTY_CURSOR.0.store(0, Ordering::Relaxed);
+    y += 1;
+    if y >= col {
+        y = col - 1;
         tty_scroll();
     }
+    TTY_CURSOR.1.store(y, Ordering::Relaxed);
 }
 
 pub fn put_str(s: &str) {
@@ -67,13 +69,11 @@ pub fn put_str(s: &str) {
 
 pub fn put_char(ch: char) {
     match ch {
-        '\r' => TTY_CURSOR.borrow_mut().0 = 0,
+        '\r' => TTY_CURSOR.0.store(0, Ordering::Relaxed),
         '\n' => tty_newline(),
         _ => {
-            let (x, y) = {
-                let cursor = TTY_CURSOR.borrow();
-                (cursor.0, cursor.1)
-            };
+            let x = TTY_CURSOR.0.load(Ordering::Relaxed);
+            let y = TTY_CURSOR.1.load(Ordering::Relaxed);
             put_char_at_cell(x, y, ch);
             tty_cursor_step();
         }

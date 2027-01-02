@@ -13,7 +13,6 @@ mod dev;
 mod logger;
 mod mem;
 mod print;
-mod sync;
 mod traps;
 
 pub(crate) static BOOTINFO: spin::Once<&'static BootInfo> = spin::Once::new();
