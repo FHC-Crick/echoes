@@ -10,7 +10,6 @@ use crate::dev::uart::COM1_RX_BUF;
 mod dev;
 mod logger;
 mod print;
-mod sync;
 mod traps;
 
 pub(crate) static BOOTINFO: spin::Once<&'static BootInfo> = spin::Once::new();
